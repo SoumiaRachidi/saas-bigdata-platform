@@ -156,3 +156,7 @@ docker compose down
 ```
 
 Les volumes persistants sont conservés. Ne pas utiliser l'option `-v` sauf si la suppression des données est volontaire.
+# Environment variables and secrets
+.env
+.env.*
+!.env.example

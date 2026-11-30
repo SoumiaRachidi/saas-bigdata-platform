@@ -101,8 +101,8 @@ services:
       - "127.0.0.1:9000:9000"
       - "127.0.0.1:9001:9001"
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin123
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
     volumes:
       - minio-data:/data
     networks:
@@ -116,7 +116,9 @@ services:
       - "127.0.0.1:8888:8888"
       - "127.0.0.1:4040:4040"
     environment:
-      JUPYTER_TOKEN: bigdata2026
+     JUPYTER_TOKEN: ${JUPYTER_TOKEN}
+     MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+     MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
     volumes:
       - ./notebooks:/home/jovyan/work
       - ./data:/home/jovyan/data
