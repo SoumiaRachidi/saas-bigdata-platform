@@ -1,0 +1,7 @@
+NAME             IMAGE                                          STATUS                    PORTS
+jupyter          quay.io/jupyter/pyspark-notebook:spark-3.5.3   Up 16 minutes (healthy)   127.0.0.1:4040->4040/tcp, 127.0.0.1:8888->8888/tcp
+kafka            apache/kafka:3.7.2                             Up 16 minutes             0.0.0.0:9092->9092/tcp, [::]:9092->9092/tcp
+minio            minio-local:2024                               Up 16 minutes             127.0.0.1:9000-9001->9000-9001/tcp
+spark-master     apache/spark:3.5.3                             Up 16 minutes             0.0.0.0:7077->7077/tcp, [::]:7077->7077/tcp, 0.0.0.0:8080->8080/tcp, [::]:8080->8080/tcp
+spark-worker-1   quay.io/jupyter/pyspark-notebook:spark-3.5.3   Up 16 minutes (healthy)   0.0.0.0:8081->8081/tcp, [::]:8081->8081/tcp
+spark-worker-2   quay.io/jupyter/pyspark-notebook:spark-3.5.3   Up 16 minutes (healthy)   0.0.0.0:8082->8081/tcp, [::]:8082->8081/tcp
