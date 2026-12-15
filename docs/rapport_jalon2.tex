@@ -1,0 +1,440 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{geometry}
+\geometry{top=2.5cm, bottom=2.5cm, left=2.5cm, right=2.5cm}
+
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{caption}
+\usepackage{float}
+
+\definecolor{emsiblue}{RGB}{26,82,118}
+\definecolor{codebg}{RGB}{245,245,245}
+\definecolor{codegreen}{RGB}{40,167,69}
+\definecolor{codegray}{RGB}{100,100,100}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=emsiblue,
+  urlcolor=emsiblue,
+  citecolor=emsiblue
+}
+
+\lstset{
+  backgroundcolor=\color{codebg},
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  rulecolor=\color{codegray},
+  numbers=none,
+  xleftmargin=4pt,
+  xrightmargin=4pt,
+  aboveskip=8pt,
+  belowskip=8pt
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textcolor{codegray}{Plateforme Big Data --- SaaS Multi-Tenant}}
+\fancyhead[R]{\small\textcolor{codegray}{Jalon 2}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\titleformat{\section}{\Large\bfseries\color{emsiblue}}{\thesection}{1em}{}
+\titleformat{\subsection}{\large\bfseries\color{emsiblue!80}}{\thesubsection}{1em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries\color{emsiblue!60}}{\thesubsubsection}{1em}{}
+
+\begin{document}
+
+% ============================================================
+% PAGE DE GARDE
+% ============================================================
+\begin{titlepage}
+\centering
+\vspace*{2cm}
+
+{\Large\textsc{EMSI --- \'{E}cole Marocaine des Sciences de l'Ing\'{e}nieur}}\\[0.3cm]
+{\large 5\textsuperscript{\`{e}me} ann\'{e}e Ing\'{e}nierie Informatique \& Big Data}
+
+\vspace{2cm}
+
+\rule{\textwidth}{1.5pt}\\[0.5cm]
+{\Huge\bfseries\textcolor{emsiblue}{Plateforme Big Data\\pour un SaaS Multi-Tenant}}\\[0.5cm]
+\rule{\textwidth}{1.5pt}
+
+\vspace{1cm}
+
+{\Large\textbf{Rapport de Jalon 2}}\\[0.3cm]
+{\large Structured Streaming, Delta Lake, GraphX \& GraphFrames}
+
+\vspace{2cm}
+
+\begin{tabular}{rl}
+\textbf{R\'{e}alis\'{e} par :} & Soumia Rachidi \\[0.3cm]
+\textbf{Ann\'{e}e universitaire :} & 2026--2027 \\[0.3cm]
+\textbf{Date de remise :} & 20 D\'{e}cembre 2026 \\
+\end{tabular}
+
+\vfill
+
+\begin{tabular}{ll}
+\toprule
+\textbf{Technologie} & \textbf{Version} \\
+\midrule
+Apache Spark & 3.5.3 \\
+Scala & 2.12.18 \\
+Apache Kafka & 3.7.2 (KRaft) \\
+Python & 3.11 \\
+GraphFrames & 0.8.3-spark3.5-s\_2.12 \\
+Delta Lake & int\'{e}gr\'{e} Spark 3.5.3 \\
+MinIO & 2024-11-07 \\
+Docker Compose & 5.8.1 \\
+\bottomrule
+\end{tabular}
+
+\end{titlepage}
+
+% ============================================================
+% TABLE DES MATI\`{E}RES
+% ============================================================
+\tableofcontents
+\newpage
+
+% ============================================================
+% 1. INTRODUCTION
+% ============================================================
+\section{Introduction}
+
+Le pr\'{e}sent rapport rend compte des travaux r\'{e}alis\'{e}s dans le cadre du Jalon~2 du projet de plateforme Big Data destin\'{e}e \`{a} un SaaS multi-tenant. Le Jalon~1 avait permis de mettre en place l'infrastructure Docker, les traitements batch par RDD ainsi que les analyses par DataFrames et Spark~SQL.
+
+Le Jalon~2 \'{e}tend la plateforme selon trois axes :
+\begin{enumerate}[nosep]
+  \item L'ingestion en temps r\'{e}el avec Structured Streaming depuis Apache Kafka.
+  \item Le pipeline de production avec d\'{e}duplication, enrichissement et persistance en Delta Lake.
+  \item L'analyse de graphes multi-tenant avec GraphX (Scala) et GraphFrames (PySpark).
+\end{enumerate}
+
+L'ensemble du code source est versionn\'{e} sur GitHub et s'ex\'{e}cute sur un cluster Docker compos\'{e} de six conteneurs. Le Data Lake respecte le patron Bronze\,/\,Silver\,/\,Gold dans MinIO.
+
+% ============================================================
+% 2. ARCHITECTURE
+% ============================================================
+\section{Architecture et infrastructure}
+
+\subsection{Cluster Docker}
+
+Le cluster est orchestr\'{e} par Docker Compose et comprend six services. Kafka fonctionne en mode KRaft (sans ZooKeeper) avec trois partitions sur le topic \texttt{orders}. Les deux Workers Spark totalisent 4~c\oe urs et 4\,Gio de m\'{e}moire.
+
+\begin{table}[H]
+\centering
+\caption{Services du cluster Docker}
+\begin{tabularx}{\textwidth}{l l X}
+\toprule
+\textbf{Service} & \textbf{Image} & \textbf{R\^{o}le} \\
+\midrule
+kafka & apache/kafka:3.7.2 & Ingestion temps r\'{e}el (KRaft, 3 partitions) \\
+spark-master & apache/spark:3.5.3 & Coordination du cluster Spark \\
+spark-worker-1 & pyspark-notebook:spark-3.5.3 & Ex\'{e}cution distribu\'{e}e \\
+spark-worker-2 & pyspark-notebook:spark-3.5.3 & Ex\'{e}cution distribu\'{e}e \\
+minio & minio-local:2024 & Stockage objet S3 (Bronze/Silver/Gold) \\
+jupyter & pyspark-notebook:spark-3.5.3 & D\'{e}veloppement PySpark \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Organisation du Data Lake}
+
+Le bucket \texttt{lake} dans MinIO est structur\'{e} en trois couches :
+
+\begin{description}[nosep,leftmargin=1.5cm]
+  \item[Bronze] \'{E}v\'{e}nements JSON bruts depuis Kafka, historique batch, r\'{e}f\'{e}rentiel restaurants et donn\'{e}es de graphe.
+  \item[Silver] \'{E}v\'{e}nements nettoy\'{e}s et d\'{e}dupliqu\'{e}s en Parquet, partition\-n\'{e}s par ville et date. Donn\'{e}es d'entr\'{e}e pour GraphX (sommets, ar\^{e}tes, degr\'{e}s).
+  \item[Gold] KPI agr\'{e}g\'{e}s en Delta Lake, r\'{e}sultats GraphFrames (indicateurs, motifs, anomalies) et r\'{e}sultats GraphX (degr\'{e}s, composantes connexes, PageRank).
+\end{description}
+
+Au total, le Data Lake contient 126~objets r\'{e}partis sur les trois couches. Les checkpoints Structured Streaming sont stock\'{e}s s\'{e}par\'{e}ment pour garantir la reprise sur panne.
+
+\subsection{Pipeline de donn\'{e}es}
+
+Le flux de donn\'{e}es suit le chemin suivant :
+
+\begin{center}
+\texttt{producer.py} $\rightarrow$ \textbf{Kafka} (3~partitions) $\rightarrow$ \textbf{Structured Streaming} $\rightarrow$ \textbf{Bronze} $\rightarrow$ \textbf{Silver} $\rightarrow$ \textbf{Gold}
+\end{center}
+
+Le producteur g\'{e}n\`{e}re des \'{e}v\'{e}nements synth\'{e}tiques de commande de livraison \`{a} un d\'{e}bit configurable (20~\'{e}v\'{e}nements/seconde par d\'{e}faut).
+
+% ============================================================
+% 3. STRUCTURED STREAMING
+% ============================================================
+\newpage
+\section{Structured Streaming (Partie 4)}
+
+\subsection{Ingestion depuis Kafka}
+
+Le notebook \texttt{04\_structured\_streaming.ipynb} \'{e}tablit une connexion \texttt{readStream} vers le topic Kafka \texttt{orders}. Les messages JSON sont pars\'{e}s avec \texttt{from\_json} et un sch\'{e}ma explicite. Un watermark de 10~minutes est appliqu\'{e} sur le champ \texttt{event\_time} pour g\'{e}rer les \'{e}v\'{e}nements en retard.
+
+\subsection{Sink Bronze et mode Append}
+
+Les \'{e}v\'{e}nements bruts sont \'{e}crits en JSON dans \texttt{s3a://lake/bronze/orders\_raw/} avec un trigger \texttt{processingTime='30 seconds'} en mode append. Les checkpoints sont stock\'{e}s dans \texttt{s3a://lake/checkpoints/bronze/} pour permettre la reprise exacte en cas d'arr\^{e}t.
+
+\subsection{Agr\'{e}gation en mode Complete}
+
+Une requ\^{e}te en mode \textit{complete} affiche en console le nombre d'\'{e}v\'{e}nements et le chiffre d'affaires par ville et par statut. Cette vue permet de surveiller le flux en temps r\'{e}el.
+
+\subsection{Micro-batches et monitoring}
+
+Le trigger \texttt{processingTime} de 30~secondes g\'{e}n\`{e}re des micro-batches r\'{e}guliers. L'interface Spark~UI (port~4040) permet de suivre l'avancement de chaque batch, le d\'{e}bit d'ingestion et le retard \'{e}ventuel par rapport au watermark.
+
+% ============================================================
+% 4. PIPELINE DE PRODUCTION
+% ============================================================
+\section{Pipeline de production (Partie 5)}
+
+\subsection{D\'{e}duplication et enrichissement}
+
+Le notebook \texttt{05\_silver\_pipeline.ipynb} lit le flux Bronze et applique une d\'{e}duplication avec \texttt{dropDuplicates(["order\_id", "event\_time"])} combin\'{e}e au watermark. Les \'{e}v\'{e}nements sont ensuite enrichis par jointure stream-static avec le r\'{e}f\'{e}rentiel restaurants (200~restaurants, 8~villes).
+
+\subsection{Classification par distance}
+
+Une colonne \texttt{distance\_band} classe chaque livraison selon la distance :
+\begin{itemize}[nosep]
+  \item \textbf{court} : distance $<$ 2\,km
+  \item \textbf{moyen} : 2\,km $\leq$ distance $\leq$ 5\,km
+  \item \textbf{long} : distance $>$ 5\,km
+\end{itemize}
+
+Cette classification est d\'{e}finie comme une expression conditionnelle avec \texttt{F.when()} et appliqu\'{e}e au DataFrame Silver.
+
+\subsection{\'{E}criture Silver}
+
+Le DataFrame Silver est \'{e}crit en Parquet dans \texttt{s3a://lake/silver/orders\_clean/}, partitionn\'{e} par \texttt{city} et \texttt{event\_date}. Les 8~villes produisent 8~partitions g\'{e}ographiques.
+
+\subsection{Fen\^{e}tres temporelles}
+
+Le notebook \texttt{06\_streaming\_windows.ipynb} impl\'{e}mente trois types de fen\^{e}tres :
+
+\begin{table}[H]
+\centering
+\caption{Fen\^{e}tres temporelles impl\'{e}ment\'{e}es}
+\begin{tabularx}{\textwidth}{l l X}
+\toprule
+\textbf{Type} & \textbf{Param\`{e}tres} & \textbf{M\'{e}triques} \\
+\midrule
+Tumbling & 10 minutes & Nombre d'\'{e}v\'{e}nements et CA par ville \\
+Sliding & 10\,min / 5\,min de glissement & Taux d'annulation (\%) \\
+Session & 5\,min d'inactivit\'{e} par \texttt{courier\_id} & Dur\'{e}e de session de travail du livreur \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Gold Delta Lake}
+
+Le notebook \texttt{07\_gold\_delta\_lake.ipynb} \'{e}crit les KPI agr\'{e}g\'{e}s en Delta Lake dans \texttt{s3a://lake/gold/kpi\_city\_10min/}. Le format Delta apporte le support des transactions ACID, le time travel et le schema enforcement. La commande \texttt{DESCRIBE HISTORY} permet de consulter l'historique des versions.
+
+% ============================================================
+% 5. GRAPHFRAMES
+% ============================================================
+\newpage
+\section{GraphFrames --- Analyse PySpark (Partie 6)}
+
+\subsection{Mod\`{e}le de graphe multi-tenant}
+
+Le graphe mod\'{e}lise un SaaS avec 5~tenants isol\'{e}s. Chaque tenant poss\`{e}de 100~utilisateurs, 10~r\^{o}les et 40~ressources, soit 150~sommets par tenant et 750~sommets au total. Les ar\^{e}tes repr\'{e}sentent les relations \texttt{HAS\_ROLE} (utilisateur $\rightarrow$ r\^{o}le) et \texttt{CAN\_ACCESS} (r\^{o}le $\rightarrow$ ressource).
+
+\begin{table}[H]
+\centering
+\caption{Dimensions du graphe}
+\begin{tabular}{lr}
+\toprule
+\textbf{\'{E}l\'{e}ment} & \textbf{Nombre} \\
+\midrule
+Tenants & 5 \\
+Sommets (users + roles + resources) & 750 \\
+Ar\^{e}tes (HAS\_ROLE + CAN\_ACCESS) & 1\,464 \\
+Ar\^{e}tes inter-tenant exclues & 1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{D\'{e}tection de motifs}
+
+La m\'{e}thode \texttt{find("(u)-[e1]->(r); (r)-[e2]->(res)")} d\'{e}tecte les chemins utilisateur $\rightarrow$ r\^{o}le $\rightarrow$ ressource. R\'{e}sultat : \textbf{9\,105~chemins d'acc\`{e}s} valides. Aucun chemin inter-tenant n'est d\'{e}tect\'{e} apr\`{e}s filtrage.
+
+\subsection{Analyse des degr\'{e}s et anomalies}
+
+Les degr\'{e}s entrants, sortants et totaux sont calcul\'{e}s pour chaque sommet. L'analyse r\'{e}v\`{e}le :
+
+\begin{itemize}[nosep]
+  \item \textbf{11~sommets isol\'{e}s} (degr\'{e}~=~0) : tous des ressources non accessibles.
+  \item \textbf{1~utilisateur sur-privil\'{e}gi\'{e}} : \texttt{TENANT-01-U-001} avec 10~r\^{o}les et acc\`{e}s \`{a} 97,5\,\% des ressources.
+  \item \textbf{6~ressources fortement expos\'{e}es} (\texttt{inDegree} $\geq$ 5).
+\end{itemize}
+
+\subsection{Export et visualisation}
+
+Les r\'{e}sultats sont export\'{e}s en Parquet partitionn\'{e} par tenant dans \texttt{s3a://lake/gold/graph\_analysis/} : indicateurs, chemins d'acc\`{e}s, anomalies et m\'{e}triques par sommet. Une visualisation du sous-graphe TENANT-01 est g\'{e}n\'{e}r\'{e}e avec NetworkX et matplotlib.
+
+% ============================================================
+% 6. GRAPHX
+% ============================================================
+\section{GraphX --- Analyse Scala (Partie 6)}
+
+\subsection{Script Scala et construction du graphe}
+
+Le fichier \texttt{scripts/graphx\_analysis.scala} s'ex\'{e}cute sur le conteneur \texttt{spark-master} via \texttt{spark-shell}. Il charge les donn\'{e}es Parquet depuis Silver, construit le graphe avec des \texttt{VertexId} num\'{e}riques (\texttt{Long}) et ex\'{e}cute trois algorithmes distribu\'{e}s.
+
+\subsection{Connected Components}
+
+L'algorithme de composantes connexes identifie les sous-graphes isol\'{e}s :
+
+\begin{itemize}[nosep]
+  \item \textbf{16~composantes} : 5~composantes principales (une par tenant) + 11~composantes singleton (ressources isol\'{e}es).
+  \item \textbf{0~composante inter-tenant} : l'isolation multi-tenant est totalement respect\'{e}e.
+\end{itemize}
+
+\subsection{PageRank}
+
+PageRank (tol\'{e}rance = 0,001) calcule la centralit\'{e} de chaque sommet. Les \textbf{r\^{o}les} obtiennent les scores les plus \'{e}lev\'{e}s car ils sont les interm\'{e}diaires entre utilisateurs et ressources. Ce r\'{e}sultat est coh\'{e}rent avec l'architecture RBAC (Role-Based Access Control).
+
+\begin{table}[H]
+\centering
+\caption{PageRank moyen par type de sommet}
+\begin{tabular}{lrr}
+\toprule
+\textbf{Type} & \textbf{PageRank moyen} & \textbf{PageRank max} \\
+\midrule
+R\^{o}le & 4,5131 & 6,4378 \\
+Ressource & 1,4341 & 3,0216 \\
+Utilisateur & 0,4751 & 0,4751 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Export Gold}
+
+Les r\'{e}sultats GraphX sont export\'{e}s en Parquet partitionn\'{e} par \texttt{tenant\_id} dans \texttt{s3a://lake/gold/graphx\_results/} : degr\'{e}s, composantes connexes et PageRank (750~sommets chacun).
+
+% ============================================================
+% 7. COMPARAISON
+% ============================================================
+\newpage
+\section{Comparaison GraphX et GraphFrames}
+
+Les degr\'{e}s calcul\'{e}s par GraphX (Scala/RDD) et GraphFrames (PySpark/DataFrames) ont \'{e}t\'{e} compar\'{e}s sur les 750~sommets. Les r\'{e}sultats sont \textbf{strictement identiques}.
+
+\begin{table}[H]
+\centering
+\caption{Comparaison des deux frameworks}
+\begin{tabularx}{\textwidth}{l X X}
+\toprule
+\textbf{Crit\`{e}re} & \textbf{GraphX (Scala)} & \textbf{GraphFrames (PySpark)} \\
+\midrule
+API & RDD + VertexId (Long) & DataFrame + String id \\
+Langage & Scala & Python \\
+Degr\'{e}s & Identiques & Identiques \\
+Composantes connexes & 16 (5 + 11) & --- \\
+PageRank & Oui (tol=0,001) & --- \\
+D\'{e}tection de motifs & --- & \texttt{find()} : 9\,105 chemins \\
+Int\'{e}gration SQL & Limit\'{e}e & Native (Catalyst) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+GraphX excelle pour les algorithmes it\'{e}ratifs (PageRank, Connected Components) gr\^{a}ce \`{a} son API Pregel. GraphFrames est plus adapt\'{e} \`{a} l'exploration de motifs et \`{a} l'int\'{e}gration avec Spark~SQL. Les deux sont compl\'{e}mentaires dans une analyse compl\`{e}te.
+
+% ============================================================
+% 8. R\'{E}SULTATS
+% ============================================================
+\section{Synth\`{e}se des r\'{e}sultats}
+
+\subsection{Streaming et Delta Lake}
+
+\begin{table}[H]
+\centering
+\caption{Indicateurs Streaming et Delta Lake}
+\begin{tabular}{lr}
+\toprule
+\textbf{Indicateur} & \textbf{Valeur} \\
+\midrule
+Partitions Kafka & 3 \\
+Watermark & 10 minutes \\
+Trigger micro-batch & 30 secondes \\
+Villes Silver & 8 \\
+Format Gold & Delta Lake \\
+Checkpoints & bronze, silver, gold \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Analyse de graphes}
+
+\begin{table}[H]
+\centering
+\caption{Indicateurs de l'analyse de graphes}
+\begin{tabular}{lr}
+\toprule
+\textbf{Indicateur} & \textbf{Valeur} \\
+\midrule
+Sommets & 750 \\
+Ar\^{e}tes (apr\`{e}s exclusion inter-tenant) & 1\,464 \\
+Motifs utilisateur-r\^{o}le-ressource & 9\,105 \\
+Sommets isol\'{e}s & 11 \\
+Utilisateur sur-privil\'{e}gi\'{e} & 1 \\
+Ressources expos\'{e}es (inDegree $\geq$ 5) & 6 \\
+Composantes connexes (GraphX) & 16 \\
+Composantes inter-tenant & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================
+% 9. CONCLUSION
+% ============================================================
+\section{Conclusion}
+
+Le Jalon~2 compl\`{e}te la plateforme Big Data en ajoutant trois dimensions essentielles : le traitement temps r\'{e}el, la persistance transactionnelle et l'analyse de graphes.
+
+\textbf{Garanties du pipeline :}
+\begin{itemize}[nosep]
+  \item \textbf{Exactly-once} : checkpoints Kafka et d\'{e}duplication assurent qu'aucun \'{e}v\'{e}nement n'est perdu ni dupliqu\'{e}.
+  \item \textbf{Isolation multi-tenant} : 0~composante inter-tenant, 0~motif inter-tenant.
+  \item \textbf{Auditabilit\'{e}} : \texttt{DESCRIBE HISTORY} sur Delta Lake permet le time travel.
+  \item \textbf{Reproductibilit\'{e}} : donn\'{e}es synth\'{e}tiques, scripts versionn\'{e}s, ex\'{e}cution Docker.
+\end{itemize}
+
+\vspace{0.5cm}
+
+\textbf{Livrables :}
+\begin{table}[H]
+\centering
+\begin{tabular}{ll}
+\toprule
+\textbf{Livrable} & \textbf{Localisation} \\
+\midrule
+Docker Compose & \texttt{docker-compose.yml} \\
+Notebooks PySpark (8) & \texttt{notebooks/01} \`{a} \texttt{08} \\
+Script GraphX Scala & \texttt{scripts/graphx\_analysis.scala} \\
+G\'{e}n\'{e}rateur de graphe & \texttt{scripts/generate\_graph\_data.py} \\
+Producteur Kafka & \texttt{scripts/producer.py} \\
+README & \texttt{README.md} \\
+Ce rapport & \texttt{docs/Rapport\_Jalon2.pdf} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Des \'{e}volutions possibles incluent l'ajout d'un tableau de bord Grafana pour le monitoring en temps r\'{e}el, l'impl\'{e}mentation de mod\`{e}les de machine learning sur les patterns de livraison et le d\'{e}ploiement sur Kubernetes.
+
+\end{document}
