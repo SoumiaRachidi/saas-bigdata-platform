@@ -62,6 +62,12 @@ println(s"Aretes  : ${graph.edges.count()}")
 val inDegreesRDD = graph.inDegrees
 val outDegreesRDD = graph.outDegrees
 val degreesRDD = graph.degrees
+// Mesure du temps de calcul des degres (3 essais)
+for (essai <- 1 to 3) {
+  val debut = System.nanoTime()
+  graph.degrees.count()
+  println(s"Temps degres GraphX essai $essai : ${(System.nanoTime() - debut) / 1000000} ms")
+}
 
 println(s"\n=== DEGRES GRAPHX ===")
 println(s"Sommets avec inDegree  : ${inDegreesRDD.count()}")
@@ -185,23 +191,23 @@ ccPerTenant.show(truncate = false)
 
 println("\n=== PAGERANK ===")
 
-val prGraph = graph.pageRank(tol = 0.001)
+val tenants = Seq("TENANT-01", "TENANT-02", "TENANT-03", "TENANT-04", "TENANT-05")
 
-val dfPR = prGraph.vertices.toDF("vertex_id", "pagerank")
+// Un PageRank independant par tenant : les scores ne sont comparables qu'au sein d'un meme tenant
+val prByTenant = tenants.map { tenant =>
+  val tenantGraph = graph.subgraph(vpred = (_, attr) => attr._2 == tenant)
+  println(s"$tenant : ${tenantGraph.vertices.count()} sommets, ${tenantGraph.edges.count()} aretes")
+  tenantGraph.pageRank(tol = 0.001).vertices.map { case (id, score) => (id, score) }
+}
+
+val dfPR = spark.sparkContext.union(prByTenant).toDF("vertex_id", "pagerank")
 
 val dfPRWithAttrs = dfPR.join(
   dfGraphXDegrees.select("vertex_id", "id", "tenant_id", "type", "name"),
   Seq("vertex_id")
 )
 
-println("=== TOP 20 PAGERANK GLOBAL ===")
-dfPRWithAttrs
-  .orderBy(desc("pagerank"))
-  .show(20, truncate = false)
-
-// PageRank par tenant
-val tenants = Seq("TENANT-01", "TENANT-02", "TENANT-03", "TENANT-04", "TENANT-05")
-
+// Top 5 par tenant
 for (tenant <- tenants) {
   println(s"\n=== TOP 5 PAGERANK — $tenant ===")
   dfPRWithAttrs
@@ -226,7 +232,7 @@ dfPRWithAttrs
 // Export des resultats GraphX
 // =============================================================
 
-val outputBase = "s3a://lake/gold/graphx_results/"
+val outputBase = "s3a://lake/gold/graph_analysis/graphx/"
 
 // Export des degres GraphX
 dfGraphXDegrees

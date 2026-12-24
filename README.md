@@ -20,7 +20,7 @@ Le pipeline couvre six parties : infrastructure Docker, traitements batch RDD, D
 | Jupyter Notebook | PySpark |
 | GraphFrames | 0.8.3-spark3.5-s_2.12 |
 | GraphX | Spark 3.5.3 (integre) |
-| Delta Lake | Spark 3.5.3 |
+| Delta Lake | 3.2.1 (delta-spark_2.12) |
 
 ## 3. Architecture
 
@@ -209,7 +209,7 @@ Ingestion temps reel depuis Kafka avec watermark de 10 minutes, sink Bronze JSON
 
 ### Pipeline de production (Partie 5)
 
-- Deduplication avec `dropDuplicates` et watermark.
+- Deduplication sur (`order_id`, `status`) avec `dropDuplicatesWithinWatermark` et un watermark de 10 minutes.
 - Enrichissement avec jointure stream-static (restaurants) et colonne `distance_band`.
 - Silver : Parquet partitionne par ville et date.
 - Fenetres : tumbling (10 min), sliding (10 min / 5 min avec taux d'annulation), session (5 min par courier_id).
